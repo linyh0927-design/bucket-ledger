@@ -13,11 +13,13 @@ render=renderEditMode=()=>{};
 loadData();refreshPlans();
 const m=currentMonth(),prev=shiftMonth(m,-1),next=shiftMonth(m,1);
 const add=(n,d=m+'-01',split=null)=>{
- els.incomeDate.value=d;els.incomeAmount.value=n;manualDraft=split;
+ els.incomeDate.value=d;els.incomeAmount.value=n;els.incomeSource.value='Salary';manualDraft=split;
  addIncome({preventDefault(){}});
 };
 add(150000);add(30000);
 let rows=state.data.incomes;
+assert.equal(rows[0].source,'Salary');
+assert.equal(els.incomeSource.value,'');
 assert.equal(rows[1].allocations.savings,5000);
 assert.equal(rows[1].allocations.life,0);
 add(20000,m+'-02',{etf:20000});

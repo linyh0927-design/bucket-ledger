@@ -90,6 +90,8 @@ const els = {
   expenseItem: document.querySelector("#expenseItem"),
   incomeAmount: document.querySelector("#incomeAmount"),
   incomeDate: document.querySelector("#incomeDate"),
+  incomeSource: document.querySelector("#incomeSource"),
+  monthlyIncomes: document.querySelector("#monthlyIncomes"),
   allocationPreview: document.querySelector("#allocationPreview"),
   allocationMode: document.querySelector("#allocationMode"),
   allocationStatus: document.querySelector("#allocationStatus"),
@@ -535,6 +537,26 @@ function renderLedgerCheck(date, totals) {
   els.ledgerDelta.textContent = signedMoney(totals.delta);
   els.ledgerDelta.className = Math.abs(totals.delta) < 1 ? "positive" : "negative";
 }
+function renderMonthlyIncomes(rows) {
+  document.querySelector("#incomeHeading").textContent = Number(state.selectedMonth.slice(5)) + " 月收入明細";
+  document.querySelector("#incomeCount").textContent = rows.length + " 筆";
+  els.monthlyIncomes.innerHTML = rows.slice().sort((a,b) => b.date.localeCompare(a.date)).map(row => {
+    const split = incomeAllocations(row);
+    const parts = activeBuckets().filter(b => split[b.id] > 0).map(b =>
+      `<div><span>${escapeHtml(b.name)}</span><b>${money.format(split[b.id])}</b></div>`);
+    return `<details class="income-row">
+      <summary>
+        <time datetime="${row.date}">${row.date.slice(5).replace("-", "/")}</time>
+        <span>${escapeHtml(row.source || "收入")}<small>${row.manualAllocation ? "手動" : "自動"}分桶${row.date > todayISO() ? " · 未到期" : ""}</small></span>
+        <strong>+${money.format(row.amount)}</strong>
+      </summary>
+      <div class="income-split">${parts.join("")}
+        <button type="button" class="edit-button" data-edit-type="income" data-edit-id="${row.id}">編輯收入</button>
+      </div>
+    </details>`;
+  }).join("") || '<span class="hint">這個月還沒有收入紀錄</span>';
+}
+
 function renderDashboard() {
   const records = monthRecords(state.selectedMonth);
   const snapshot = monthlySnapshot(state.selectedMonth);
@@ -546,6 +568,7 @@ function renderDashboard() {
   const balances = ledgerTotals.balances;
 
   els.monthIncome.textContent = money.format(incomeTotal);
+  renderMonthlyIncomes(records.incomes);
   els.monthSpent.textContent = money.format(spentTotal);
   els.monthAllocated.textContent = money.format(allocatedTotal);
   els.bucketAsOfLabel.textContent = state.selectedMonth === currentMonth() ? "截至今天" : "月底餘額";
@@ -736,7 +759,7 @@ function renderRecord(record) {
   if (record.recordType === "income") {
     return `
       <article class="record income">
-        <header><strong>收入</strong><span class="amount">${money.format(record.amount)}</span></header>
+        <header><strong>${escapeHtml(record.source || "收入")}</strong><span class="amount">${money.format(record.amount)}</span></header>
         <div class="record-meta">${escapeHtml(record.date)}｜${record.manualAllocation ? "手動" : "自動"}分桶</div>
         <div class="record-actions">
           <button class="edit-button" data-edit-type="income" data-edit-id="${record.id}" type="button">編輯</button>
@@ -1154,6 +1177,7 @@ function addIncome(event) {
   if (!amount) return;
   const record = {
     date: els.incomeDate.value,
+    source: els.incomeSource.value.trim(),
     amount,
     manualAllocation: !!manualDraft,
     allocations: manualDraft ? { ...manualDraft } : {},
@@ -1178,6 +1202,7 @@ function addIncome(event) {
   persistData();
   els.incomeAmount.value = "";
   els.incomeDate.value = todayISO();
+  els.incomeSource.value = "";
   manualDraft = null;
   els.allocationMode.value = "auto";
   render();
@@ -1276,6 +1301,7 @@ function editRecord(type, id) {
 
   if (type === "income") {
     els.incomeDate.value = record.date;
+    els.incomeSource.value = record.source || "";
     els.incomeAmount.value = record.amount;
     manualDraft = record.manualAllocation ? { ...record.allocations } : null;
     els.allocationMode.value = manualDraft ? "manual" : "auto";
@@ -1308,6 +1334,7 @@ function clearEditMode() {
     manualDraft = null;
     els.allocationMode.value = "auto";
     els.incomeAmount.value = "";
+    els.incomeSource.value = "";
     renderAllocationPreview();
   }
   state.editing = null;
@@ -1518,6 +1545,11 @@ function initEvents() {
   document.querySelector("#restoreBtn").onclick = () => restoreBackup(BACKUP_KEY);
   els.importInput.addEventListener("change", () => importData(els.importInput.files[0]));
   els.recentRecords.addEventListener("click", handleRecordAction);
+  els.monthlyIncomes.addEventListener("click", event => {
+    if (!event.target.closest("[data-edit-id]")) return;
+    handleRecordAction(event);
+    els.incomeForm.scrollIntoView({block:"start"});
+  });
   els.historyRecords.addEventListener("click", handleRecordAction);
   els.selectedDayRecords.addEventListener("click", handleRecordAction);
   els.historyCalendar.addEventListener("click", handleCalendarAction);

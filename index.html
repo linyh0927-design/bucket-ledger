@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1f7a4d" />
     <title>分桶帳本</title>
-    <link rel="manifest" href="manifest.json?v=20260815-monthly-safe-v2" />
-    <link rel="icon" href="icon-dollar-192-20260711.png?v=20260815-monthly-safe-v2" type="image/png" />
+    <link rel="manifest" href="manifest.json?v=20260815-income-list-v1" />
+    <link rel="icon" href="icon-dollar-192-20260711.png?v=20260815-income-list-v1" type="image/png" />
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-dollar-20260711.png" />
     <link rel="apple-touch-icon-precomposed" sizes="180x180" href="apple-touch-icon-precomposed-dollar-20260711.png" />
-    <link rel="stylesheet" href="styles.css?v=20260815-monthly-safe-v2" />
+    <link rel="stylesheet" href="styles.css?v=20260815-income-list-v1" />
   </head>
   <body>
     <main class="app-shell">
@@ -45,6 +45,13 @@
           </article>
         </section>
 
+        <section class="panel" aria-labelledby="incomeHeading">
+          <div class="section-heading">
+            <h2 id="incomeHeading">收入明細</h2>
+            <span id="incomeCount"></span>
+          </div>
+          <div id="monthlyIncomes"></div>
+        </section>
         <section class="panel">
           <div class="section-heading">
             <h2>各桶目前餘額</h2>
@@ -131,6 +138,9 @@
           <label>
             <span>日期</span>
             <input id="incomeDate" type="date" required />
+          </label>
+          <label>收入來源（選填）
+            <input id="incomeSource" type="text" maxlength="40" placeholder="例如：薪資、年終獎金、股息" />
           </label>
           <label>這筆收入的分配方式
             <select id="allocationMode">
@@ -320,6 +330,6 @@
       </div>
     </template>
 
-    <script src="app.js?v=20260815-monthly-safe-v2" defer></script>
+    <script src="app.js?v=20260815-income-list-v1" defer></script>
   </body>
 </html>
