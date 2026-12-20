@@ -1669,6 +1669,45 @@ function recoveryScreen(error) {
   document.querySelector("input").onchange = e => importData(e.target.files[0], true);
 }
 
+// Match the original rows locally, including their random IDs. Never replace a ledger from a snapshot.
+async function offerExpenseCorrection() {
+  const targets = [
+    "dc8cb239b1dda1fd447ae32b7d900c52dd30ee830fb2f072a58213dd4e9ccb6b",
+    "39e8a6f123f66f42596544e8406a609a51a0a385d181402521031c74d486a869",
+    "b711e90ac413db2e15d42477e10d379f4d1af817b8de2217092e8a1c0b5c15d7",
+    "69472994b5b028076897e91cbe265dd5a9b8478c612a92c1acc79470ae973c3b",
+    "0770366b85ddf79d30a1feea6b165c023a2af391481af47bf4e864260db3db78",
+    "18ff987605b749fdf1c055885b80b7124bd4a0a0f8271b7df45a29a5ece7f309",
+    "113d92d8434f17664b8d0588bfc41c9d258664d61005d3a83b46ba32283c961a"
+  ];
+  const before = savedRaw;
+  if (!globalThis.crypto?.subtle || state.data.expenses.length < targets.length) return;
+  const encoder = new TextEncoder();
+  const matches = new Map();
+  await Promise.all(state.data.expenses.map(async e => {
+    const bytes = encoder.encode(JSON.stringify([e.id,e.date,e.amount,e.itemName,e.categoryGroup,e.category,e.bucketId,e.note]));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const key = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    if (targets.includes(key)) matches.set(key, e);
+  }));
+  if (matches.size !== targets.length || savedRaw !== before || localStorage.getItem(STORAGE_KEY) !== before) return;
+  const rows = targets.map(key => matches.get(key));
+  const details = rows.map(e => e.date.slice(5) + " " + e.itemName + " " + money.format(e.amount));
+  if (!confirm("套用 7 筆支出修正？\n前 6 筆改為特別支出並從該桶扣款，最後一筆次分類改為保險。\n\n" + details.join("\n"))) return;
+  const previous = state.data;
+  const edits = new Map(rows.map((e,i) => [e.id, i === 6 ? {category:"保險"} : {categoryGroup:"large", bucketId:"large"}]));
+  state.data = {...previous, expenses: previous.expenses.map(e => edits.has(e.id) ? {...e,...edits.get(e.id)} : e)};
+  try {
+    saveData();
+  } catch (error) {
+    state.data = previous;
+    alert("未套用修正：" + error.message);
+    return;
+  }
+  render();
+  alert("已修正 7 筆支出，其他紀錄已保留。");
+}
+
 function init() {
   try {
     loadData();
@@ -1698,6 +1737,7 @@ function init() {
   setEntryMode(state.entryMode);
   persistUiState();
   registerServiceWorker();
+  offerExpenseCorrection();
 }
 
 init();

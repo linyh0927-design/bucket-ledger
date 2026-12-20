@@ -1,15 +1,15 @@
-const CACHE_NAME = "bucket-ledger-static-special-v1-v1";
+const CACHE_NAME = "bucket-ledger-static-local-fix-v2-v1";
 const ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20260815-special-v1",
-  "./app.js?v=20260815-special-v1",
-  "./manifest.json?v=20260815-special-v1",
-  "./icon-dollar-192-20260711.png?v=20260815-special-v1",
-  "./icon-dollar-512-20260711.png?v=20260815-special-v1",
+  "./styles.css?v=20260815-local-fix-v2",
+  "./app.js?v=20260815-local-fix-v2",
+  "./manifest.json?v=20260815-local-fix-v2",
+  "./icon-dollar-192-20260711.png?v=20260815-local-fix-v2",
+  "./icon-dollar-512-20260711.png?v=20260815-local-fix-v2",
   "./apple-touch-icon-dollar-20260711.png",
   "./apple-touch-icon-precomposed-dollar-20260711.png",
-  "./icon.svg?v=20260815-special-v1",
+  "./icon.svg?v=20260815-local-fix-v2",
 ];
 
 self.addEventListener("install", (event) => {
