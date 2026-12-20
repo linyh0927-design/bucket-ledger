@@ -4,6 +4,9 @@ const app = fs.readFileSync(__dirname + "/app.js", "utf8").replace(/\ninit\(\);\
 const context = {require, structuredClone, console, document:{querySelector:()=>({})}};
 context.global = context;
 vm.runInNewContext(app + "\n" + `const assert=require('node:assert/strict');
+assert.equal(cashFlow({incomes:[{amount:200}],expenses:[{amount:250}]}).rate,'-25.0%');
+assert.equal(cashFlow({incomes:[],expenses:[{amount:10}]}).rate,'—');
+assert.equal(cashFlow({incomes:[{amount:100}],expenses:[],transfers:[{amount:50}]}).net,100);
 const db=new Map();
 global.localStorage={getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v)};
 global.document={querySelector:()=>({}),querySelectorAll:()=>[]};

@@ -1,3 +1,21 @@
+#annualReport { overflow-x:auto; }
+#annualReport table {
+  width:100%;
+  border-collapse:collapse;
+  font-size:0.8rem;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  text-align:right;
+}
+#annualReport :is(td,th) { padding:9px 3px; border-bottom:1px solid var(--line); }
+#annualReport tbody tr:first-child { font-weight:700; background:var(--bg); }
+#annualReport .selected { background:var(--mint); }
+#annualReport i { display:block; height:3px; margin-top:4px; border-radius:2px; }
+@media (max-width: 420px) {
+  .summary-grid .summary-card strong { font-size:1.1rem; }
+  #annualReport table { font-size:0.74rem; }
+}
+
 .income-row {
   border-top: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
@@ -152,7 +170,6 @@ h2 {
 }
 
 .summary-card.primary {
-  grid-column: 1 / -1;
   background: var(--green);
   color: #fff;
 }
@@ -554,12 +571,9 @@ button:focus-visible {
   }
 
   .summary-grid {
-    grid-template-columns: 1.4fr 1fr 1fr;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .summary-card.primary {
-    grid-column: auto;
-  }
 
   .bucket-grid {
     grid-template-columns: repeat(2, 1fr);

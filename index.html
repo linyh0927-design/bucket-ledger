@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1f7a4d" />
     <title>分桶帳本</title>
-    <link rel="manifest" href="manifest.json?v=20260815-income-list-v1" />
-    <link rel="icon" href="icon-dollar-192-20260711.png?v=20260815-income-list-v1" type="image/png" />
+    <link rel="manifest" href="manifest.json?v=20260815-year-flow-v1" />
+    <link rel="icon" href="icon-dollar-192-20260711.png?v=20260815-year-flow-v1" type="image/png" />
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-dollar-20260711.png" />
     <link rel="apple-touch-icon-precomposed" sizes="180x180" href="apple-touch-icon-precomposed-dollar-20260711.png" />
-    <link rel="stylesheet" href="styles.css?v=20260815-income-list-v1" />
+    <link rel="stylesheet" href="styles.css?v=20260815-year-flow-v1" />
   </head>
   <body>
     <main class="app-shell">
@@ -40,8 +40,12 @@
             <strong id="monthSpent">NT$0</strong>
           </article>
           <article class="summary-card">
-            <span>本月分配</span>
-            <strong id="monthAllocated">NT$0</strong>
+            <span>本月結餘</span>
+            <strong id="monthNet">NT$0</strong>
+          </article>
+          <article class="summary-card">
+            <span>結餘率</span>
+            <strong id="monthRate"></strong>
           </article>
         </section>
 
@@ -217,6 +221,13 @@
       <section id="reportsView" class="view" data-view="reports">
         <section class="panel">
           <div class="section-heading">
+            <h2 id="yearHeading">年度收支</h2>
+            <span>新台幣（元）</span>
+          </div>
+          <div id="annualReport"></div>
+        </section>
+        <section class="panel">
+          <div class="section-heading">
             <h2>每月桶報表</h2>
             <span id="reportMonthLabel"></span>
           </div>
@@ -330,6 +341,6 @@
       </div>
     </template>
 
-    <script src="app.js?v=20260815-income-list-v1" defer></script>
+    <script src="app.js?v=20260815-year-flow-v1" defer></script>
   </body>
 </html>

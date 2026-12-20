@@ -67,7 +67,8 @@ const els = {
   jumpCurrentMonth: document.querySelector("#jumpCurrentMonth"),
   monthIncome: document.querySelector("#monthIncome"),
   monthSpent: document.querySelector("#monthSpent"),
-  monthAllocated: document.querySelector("#monthAllocated"),
+  monthNet: document.querySelector("#monthNet"),
+  monthRate: document.querySelector("#monthRate"),
   bucketAsOfLabel: document.querySelector("#bucketAsOfLabel"),
   bucketCards: document.querySelector("#bucketCards"),
   savingsBalance: document.querySelector("#savingsBalance"),
@@ -560,9 +561,7 @@ function renderMonthlyIncomes(rows) {
 function renderDashboard() {
   const records = monthRecords(state.selectedMonth);
   const snapshot = monthlySnapshot(state.selectedMonth);
-  const incomeTotal = records.incomes.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const spentTotal = records.expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const allocatedTotal = snapshot.reduce((sum, item) => sum + item.allocatedIn, 0);
+  const {income: incomeTotal, spent: spentTotal, net, rate} = cashFlow(records);
   const asOfDate = state.selectedMonth === currentMonth() ? todayISO() : monthEnd(state.selectedMonth);
   const ledgerTotals = ledgerTotalsThrough(asOfDate);
   const balances = ledgerTotals.balances;
@@ -570,7 +569,9 @@ function renderDashboard() {
   els.monthIncome.textContent = money.format(incomeTotal);
   renderMonthlyIncomes(records.incomes);
   els.monthSpent.textContent = money.format(spentTotal);
-  els.monthAllocated.textContent = money.format(allocatedTotal);
+  els.monthNet.textContent = money.format(net);
+  els.monthRate.textContent = rate;
+  els.monthNet.className = els.monthRate.className = amountClass(net);
   els.bucketAsOfLabel.textContent = state.selectedMonth === currentMonth() ? "截至今天" : "月底餘額";
   els.savingsBalance.textContent = money.format(balances.savings || 0);
   els.etfInvested.textContent = money.format(totalEtfInvestedThrough(asOfDate));
@@ -1067,7 +1068,45 @@ function renderExpensePie() {
   drawExpensePieCanvas(rows, total);
 }
 
+function cashFlow({incomes, expenses}) {
+  const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
+  const income = sum(incomes);
+  const spent = sum(expenses);
+  const net = income - spent;
+  return {income, spent, net, rate: income ? (100 * net / income).toFixed(1) + "%" : "—"};
+}
+
+function renderAnnualReport() {
+  const year = state.selectedMonth.slice(0,4);
+  const months = Array.from({length:12}, (_,i) => {
+    const key = year + "-" + String(i+1).padStart(2,"0");
+    return {key, ...cashFlow(monthRecords(key))};
+  });
+  const inYear = row => row.date.startsWith(year + "-");
+  const total = cashFlow({incomes: state.data.incomes.filter(inYear), expenses: state.data.expenses.filter(inYear)});
+  const scale = Math.max(1, ...months.flatMap(m => [m.income,m.spent,Math.abs(m.net)]));
+  const fmt = value => value.toLocaleString("zh-TW");
+  const row = ({key,income,spent,net,rate}, index) => {
+    const cell = (value,color) => {
+      const width = Math.abs(value) / scale * 100;
+      return `<td>${key && !income && !spent ? "—" : fmt(value)}
+        ${key ? `<i style="width:${width}%;background:var(--${color})"></i>` : ""}</td>`;
+    };
+    return `<tr class="${key === state.selectedMonth ? "selected" : ""}">
+      <th scope="row">${key ? index+1 : "全年"}</th>
+      ${cell(income,"green")}${cell(spent,"cyan")}${cell(net,net < 0 ? "rose" : "green-strong")}
+      <td class="${amountClass(net)}">${rate}</td></tr>`;
+  };
+  document.querySelector("#yearHeading").textContent = year + " 年收支總覽";
+  document.querySelector("#annualReport").innerHTML = `
+    <table aria-labelledby="yearHeading">
+      <thead><tr><th>月</th><th>收入</th><th>支出</th><th>結餘</th><th>結餘率</th></tr></thead>
+      <tbody>${row(total)}${months.map(row).join("")}</tbody>
+    </table>`;
+}
+
 function renderReports() {
+  renderAnnualReport();
   renderMonthlyReport();
   renderExpensePie();
   const records = monthRecords(state.selectedMonth);
