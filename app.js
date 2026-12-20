@@ -8,11 +8,11 @@ const defaultBuckets = [
   { id: "life", name: "生活桶", monthlyAllocationAmount: 90000, isRemainderBucket: false, priority: 2, active: true, initialBalance: 0, kind: "spending" },
   { id: "etf", name: "ETF", monthlyAllocationAmount: 50000, isRemainderBucket: false, priority: 3, active: true, initialBalance: 0, kind: "investment" },
   { id: "travel", name: "旅遊桶", monthlyAllocationAmount: 25000, isRemainderBucket: false, priority: 4, active: true, initialBalance: 0, kind: "spending" },
-  { id: "large", name: "大額支出桶", monthlyAllocationAmount: 10000, isRemainderBucket: false, priority: 5, active: true, initialBalance: 0, kind: "spending" },
+  { id: "large", name: "特別支出桶", monthlyAllocationAmount: 10000, isRemainderBucket: false, priority: 5, active: true, initialBalance: 0, kind: "spending" },
   { id: "savings", name: "儲蓄", monthlyAllocationAmount: 0, isRemainderBucket: true, priority: 6, active: true, initialBalance: 0, kind: "saving" },
 ];
 
-const lifeCategories = ["房租", "孝親", "學貸", "飲食", "日用品", "交通", "水電瓦斯", "電話網路", "社交娛樂", "成長學習", "醫療", "其他"];
+const lifeCategories = ["飲食", "咖啡飲料", "零食甜點", "日用品", "交通", "社交聚餐", "約會送禮", "娛樂興趣", "居家設備", "個人打理", "成長學習", "醫療", "保險", "稅金", "水電瓦斯", "電話網路", "訂閱費用", "其他"];
 const DEFAULT_EXPENSE_GROUP = "life";
 
 const categoryGroups = {
@@ -20,7 +20,7 @@ const categoryGroups = {
     label: "固定開銷",
     defaultBucketId: "fixed",
     defaultCategory: "房租",
-    categories: lifeCategories,
+    categories: ["房租", "孝親", "學貸"],
   },
   life: {
     label: "生活",
@@ -35,7 +35,7 @@ const categoryGroups = {
     categories: ["交通", "住宿", "飲食", "購物", "娛樂", "其他"],
   },
   large: {
-    label: "大額支出",
+    label: "特別支出",
     defaultBucketId: "large",
     defaultCategory: "飲食",
     categories: lifeCategories,
@@ -1352,6 +1352,10 @@ function editRecord(type, id) {
     els.expenseAmount.value = record.amount;
     els.categoryGroup.value = record.categoryGroup;
     updateCategorySelectors();
+    // Keep retired categories available only when editing their original record.
+    if (!categoryGroups[record.categoryGroup].categories.includes(record.category)) {
+      els.expenseCategory.add(new Option(record.category, record.category));
+    }
     els.expenseCategory.value = record.category;
     els.expenseBucket.value = record.bucketId;
     els.expenseItem.value = record.itemName || record.note || "";
@@ -1369,6 +1373,13 @@ function editRecord(type, id) {
 }
 
 function clearEditMode() {
+  if (state.editing?.type === "expense") {
+    els.expenseAmount.value = "";
+    els.expenseItem.value = "";
+    els.expenseDate.value = todayISO();
+    els.categoryGroup.value = DEFAULT_EXPENSE_GROUP;
+    updateCategorySelectors();
+  }
   if (state.editing?.type === "income") {
     manualDraft = null;
     els.allocationMode.value = "auto";
