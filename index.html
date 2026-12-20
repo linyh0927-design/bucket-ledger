@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#1f7a4d" />
     <title>分桶帳本</title>
-    <link rel="manifest" href="manifest.json?v=20260815-currentmonth-fix" />
-    <link rel="icon" href="icon-dollar-192-20260711.png?v=20260815-currentmonth-fix" type="image/png" />
+    <link rel="manifest" href="manifest.json?v=20260815-manual-income" />
+    <link rel="icon" href="icon-dollar-192-20260711.png?v=20260815-manual-income" type="image/png" />
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-dollar-20260711.png" />
     <link rel="apple-touch-icon-precomposed" sizes="180x180" href="apple-touch-icon-precomposed-dollar-20260711.png" />
-    <link rel="stylesheet" href="styles.css?v=20260815-currentmonth-fix" />
+    <link rel="stylesheet" href="styles.css?v=20260815-manual-income" />
   </head>
   <body>
     <main class="app-shell">
@@ -130,7 +130,14 @@
             <span>日期</span>
             <input id="incomeDate" type="date" required />
           </label>
+          <label>這筆收入的分配方式
+            <select id="allocationMode">
+              <option value="auto">自動分配</option>
+              <option value="manual">手動分配（僅限這筆）</option>
+            </select>
+          </label>
           <div id="allocationPreview" class="allocation-preview"></div>
+          <strong id="allocationStatus" aria-live="polite"></strong>
           <button id="incomeSubmit" class="primary-button" type="submit">新增收入</button>
           <button id="incomeCancelEdit" class="ghost-button edit-cancel hidden" type="button">取消編輯</button>
         </form>
@@ -310,6 +317,6 @@
       </div>
     </template>
 
-    <script src="app.js?v=20260815-currentmonth-fix" defer></script>
+    <script src="app.js?v=20260815-manual-income" defer></script>
   </body>
 </html>

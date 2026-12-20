@@ -91,6 +91,8 @@ const els = {
   incomeAmount: document.querySelector("#incomeAmount"),
   incomeDate: document.querySelector("#incomeDate"),
   allocationPreview: document.querySelector("#allocationPreview"),
+  allocationMode: document.querySelector("#allocationMode"),
+  allocationStatus: document.querySelector("#allocationStatus"),
   transferAmount: document.querySelector("#transferAmount"),
   transferDate: document.querySelector("#transferDate"),
   fromBucket: document.querySelector("#fromBucket"),
@@ -309,7 +311,7 @@ function reallocateIncomesForMonth(month) {
   const start = monthStart(month);
   const end = monthEnd(month);
   state.data.incomes
-    .filter((income) => income.date >= start && income.date <= end)
+    .filter((income) => !income.manualAllocation && income.date >= start && income.date <= end)
     .forEach((income) => {
       income.allocations = allocateIncome(income.amount);
     });
@@ -523,8 +525,35 @@ function totalEtfInvestedThrough(date) {
   return allocated + transferIn;
 }
 
+let manualDraft = null;
+
+function checkAllocation() {
+  const values = Object.values(manualDraft);
+  const difference = Number(els.incomeAmount.value) - values.reduce((sum, v) => sum + v, 0);
+  const valid = values.every(v => Number.isSafeInteger(v) && v >= 0);
+  els.allocationStatus.textContent = !valid ? "請輸入非負整數" :
+    difference > 0 ? "尚未分配 " + money.format(difference) :
+    difference < 0 ? "超出收入 " + money.format(-difference) : "已全數分配";
+  els.incomeSubmit.disabled = !valid || difference !== 0;
+  return !els.incomeSubmit.disabled;
+}
+
 function renderAllocationPreview() {
   const amount = Number(els.incomeAmount.value || 0);
+  if (els.allocationMode.value === "manual") {
+    if (!manualDraft) manualDraft = allocateIncome(amount);
+    els.allocationPreview.innerHTML = activeBuckets().map(bucket => `
+      <label style="display:grid;grid-template-columns:7em 1fr;align-items:center">
+        ${escapeHtml(bucket.name)}
+        <input data-share="${escapeHtml(bucket.id)}" type="number" inputmode="numeric"
+          min="0" step="1" placeholder="0" value="${Number(manualDraft[bucket.id] || 0)}">
+      </label>`).join("") +
+      '<button class="ghost-button" type="button" data-balance>剩餘金額放入儲蓄</button>';
+    checkAllocation();
+    return;
+  }
+  els.incomeSubmit.disabled = false;
+  els.allocationStatus.textContent = "";
   const allocations = allocateIncome(amount);
   const total = Object.values(allocations).reduce((sum, value) => sum + value, 0);
   els.allocationPreview.innerHTML = activeBuckets()
@@ -1046,8 +1075,10 @@ function addIncome(event) {
   const record = {
     date: els.incomeDate.value,
     amount,
-    allocations: allocateIncome(amount),
+    manualAllocation: !!manualDraft,
+    allocations: manualDraft ? { ...manualDraft } : allocateIncome(amount),
   };
+  if (manualDraft && !checkAllocation()) return;
   if (state.editing?.type === "income") {
     const existing = state.data.incomes.find((item) => item.id === state.editing.id);
     if (existing) Object.assign(existing, record);
@@ -1061,6 +1092,8 @@ function addIncome(event) {
   }
   persistData();
   els.incomeAmount.value = "";
+  manualDraft = null;
+  els.allocationMode.value = "auto";
   render();
 }
 
@@ -1153,6 +1186,8 @@ function editRecord(type, id) {
   if (type === "income") {
     els.incomeDate.value = record.date;
     els.incomeAmount.value = record.amount;
+    manualDraft = record.manualAllocation ? { ...record.allocations } : null;
+    els.allocationMode.value = manualDraft ? "manual" : "auto";
     renderAllocationPreview();
   }
 
@@ -1178,6 +1213,12 @@ function editRecord(type, id) {
 }
 
 function clearEditMode() {
+  if (state.editing?.type === "income") {
+    manualDraft = null;
+    els.allocationMode.value = "auto";
+    els.incomeAmount.value = "";
+    renderAllocationPreview();
+  }
   state.editing = null;
   renderEditMode();
 }
@@ -1344,7 +1385,26 @@ function initEvents() {
     render();
   });
   els.categoryGroup.addEventListener("change", updateCategorySelectors);
-  els.incomeAmount.addEventListener("input", renderAllocationPreview);
+  els.incomeAmount.addEventListener("input", () => {
+    if (manualDraft) checkAllocation();
+    else renderAllocationPreview();
+  });
+  els.allocationMode.addEventListener("change", () => {
+    manualDraft = null;
+    renderAllocationPreview();
+  });
+  els.allocationPreview.addEventListener("input", ({ target }) => {
+    if (!target.dataset.share || !manualDraft) return;
+    manualDraft[target.dataset.share] = Number(target.value);
+    checkAllocation();
+  });
+  els.allocationPreview.addEventListener("click", ({ target }) => {
+    if (!target.hasAttribute("data-balance") || !manualDraft) return;
+    const other = Object.entries(manualDraft).reduce((sum, [id, value]) =>
+      id === "savings" ? sum : sum + value, 0);
+    manualDraft.savings = Math.max(0, Number(els.incomeAmount.value) - other);
+    renderAllocationPreview();
+  });
   els.incomeForm.addEventListener("submit", addIncome);
   els.expenseForm.addEventListener("submit", addExpense);
   els.transferForm.addEventListener("submit", addTransfer);
