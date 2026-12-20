@@ -216,22 +216,61 @@ function normalizeData(raw) {
   });
   return {
     buckets,
+    plans: data.plans || {},
     incomes: Array.isArray(data.incomes) ? data.incomes : [],
     expenses: Array.isArray(data.expenses) ? data.expenses : [],
     transfers: Array.isArray(data.transfers) ? data.transfers : [],
   };
 }
-function loadData() {
-  try {
-    state.data = normalizeData(JSON.parse(localStorage.getItem(STORAGE_KEY)));
-  } catch {
-    state.data = normalizeData(null);
+const BACKUP_KEY = STORAGE_KEY + "-before-import";
+const LAST_KEY = STORAGE_KEY + "-last";
+let savedRaw;
+
+function checkedLedger(data) {
+  const ids = defaultBuckets.map(b => b.id);
+  const valid = ok => { if (!ok) throw new Error("帳本格式或金額不正確"); };
+  const amount = n => Number.isSafeInteger(n) && n >= 0;
+  const split = obj => obj && typeof obj === "object" && !Array.isArray(obj) &&
+    Object.entries(obj).every(([id,n]) => ids.includes(id) && amount(n));
+  valid(Array.isArray(data.buckets) && data.buckets.length && new Set(data.buckets.map(b => b.id)).size === data.buckets.length);
+  for (const b of data.buckets) valid(ids.includes(b.id) && amount(b.monthlyAllocationAmount) && Number.isSafeInteger(b.initialBalance ?? 0) && b.active !== false);
+  if (data.plans !== undefined) {
+    valid(data.plans && typeof data.plans === "object" && !Array.isArray(data.plans));
+    for (const [key, plan] of Object.entries(data.plans)) {
+      valid(/^\d{4}-(0[1-9]|1[0-2])$/.test(key) && split(plan) && ids.every(id => id in plan));
+    }
   }
+  for (const key of ["incomes","expenses","transfers"]) {
+    const rows = data[key];
+    valid(Array.isArray(rows) && new Set(rows.map(r => r.id)).size === rows.length);
+    for (const r of rows) {
+      valid(typeof r.id === "string" && /^[\w:-]+$/.test(r.id) && amount(r.amount) && r.amount > 0);
+      valid(typeof r.date === "string" && /^\d{4}-\d\d-\d\d$/.test(r.date) && new Date(r.date).toISOString().slice(0,10) === r.date);
+      if (key === "incomes") {
+        valid(r.manualAllocation === undefined || typeof r.manualAllocation === "boolean");
+        if (r.manualAllocation || r.allocations !== undefined) valid(split(r.allocations) && Object.values(r.allocations).reduce((a,b) => a+b,0) === r.amount);
+      }
+      if (key === "expenses") valid(ids.includes(r.bucketId) && Object.hasOwn(categoryGroups,r.categoryGroup) && typeof r.category === "string");
+      if (key === "transfers") valid(ids.includes(r.fromBucketId) && ids.includes(r.toBucketId) && r.fromBucketId !== r.toBucketId);
+    }
+  }
+  return normalizeData(data);
+}
+
+function loadData() {
+  savedRaw = localStorage.getItem(STORAGE_KEY);
+  state.data = savedRaw === null ? normalizeData(null) : checkedLedger(JSON.parse(savedRaw));
   freezeMissingIncomeAllocations();
 }
 
 function saveData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+  const raw = JSON.stringify(state.data);
+  if (raw === savedRaw) return;
+  if (localStorage.getItem(STORAGE_KEY) !== savedRaw) throw new Error("另一個視窗已修改帳本，請重新開啟");
+  checkedLedger(state.data);
+  if (savedRaw !== null) localStorage.setItem(LAST_KEY, savedRaw);
+  localStorage.setItem(STORAGE_KEY, raw);
+  savedRaw = raw;
 }
 
 function loadUiState() {
@@ -282,7 +321,17 @@ function bucketOptions(selectedId = "") {
     .join("");
 }
 
-function allocateIncome(amount) {
+function rememberPlan() {
+  state.data.plans[currentMonth()] = Object.fromEntries(activeBuckets().map(b => [b.id, b.monthlyAllocationAmount]));
+}
+
+function planFor(month) {
+  const plans = state.data.plans;
+  const key = Object.keys(plans).filter(key => key <= month).sort().pop();
+  return plans[key];
+}
+
+function allocateIncome(amount, plan = {}, used = {}) {
   let remaining = Math.max(0, Number(amount) || 0);
   const allocations = {};
   const buckets = activeBuckets().slice().sort((a, b) => a.priority - b.priority);
@@ -290,7 +339,8 @@ function allocateIncome(amount) {
   buckets
     .filter((bucket) => !bucket.isRemainderBucket)
     .forEach((bucket) => {
-      const allocation = Math.min(remaining, Number(bucket.monthlyAllocationAmount) || 0);
+      const limit = plan[bucket.id] ?? bucket.monthlyAllocationAmount;
+      const allocation = Math.min(remaining, Math.max(0, limit - (used[bucket.id] || 0)));
       allocations[bucket.id] = allocation;
       remaining -= allocation;
     });
@@ -307,14 +357,26 @@ function incomeAllocations(income) {
   return income.allocations && typeof income.allocations === "object" ? income.allocations : allocateIncome(income.amount);
 }
 
-function reallocateIncomesForMonth(month) {
-  const start = monthStart(month);
-  const end = monthEnd(month);
-  state.data.incomes
-    .filter((income) => !income.manualAllocation && income.date >= start && income.date <= end)
-    .forEach((income) => {
-      income.allocations = allocateIncome(income.amount);
-    });
+// Same-day entries retain insertion order. A preview replaces the edited row without mutating saved rows.
+function reallocateIncomesForMonth(month, preview = null) {
+  const plan = planFor(month);
+  if (!plan) return;
+  const rows = state.data.incomes.map(row => preview && row.id === preview.id ? preview : row);
+  if (preview && !rows.includes(preview)) rows.push(preview);
+  const used = {};
+  for (const row of rows.filter(r => r.date.startsWith(month + "-")).sort((a,b) => a.date.localeCompare(b.date))) {
+    const split = row.manualAllocation ? row.allocations : allocateIncome(row.amount, plan, used);
+    if (row === preview) return split;
+    if (!preview) row.allocations = split;
+    for (const [id, value] of Object.entries(split)) used[id] = (used[id] || 0) + value;
+  }
+}
+
+function refreshPlans() {
+  rememberPlan();
+  for (const month of new Set(state.data.incomes.map(row => row.date.slice(0,7)))) {
+    if (month >= currentMonth()) reallocateIncomesForMonth(month);
+  }
 }
 
 function freezeMissingIncomeAllocations() {
@@ -347,7 +409,11 @@ function reconcileAutoCoverTransfers() {
 }
 function persistData() {
   reconcileAutoCoverTransfers();
-  saveData();
+  try { saveData(); }
+  catch (error) {
+    recoveryScreen(error);
+    throw error;
+  }
 }
 
 function eventsUntil(date) {
@@ -485,6 +551,9 @@ function renderDashboard() {
   els.bucketAsOfLabel.textContent = state.selectedMonth === currentMonth() ? "截至今天" : "月底餘額";
   els.savingsBalance.textContent = money.format(balances.savings || 0);
   els.etfInvested.textContent = money.format(totalEtfInvestedThrough(asOfDate));
+  const out = state.data.transfers.filter(t => t.date <= asOfDate && t.fromBucketId === "etf")
+    .reduce((sum,t) => sum + t.amount, 0);
+  document.querySelector("#etfNet").textContent = money.format(totalEtfInvestedThrough(asOfDate) - out);
   renderLedgerCheck(asOfDate, ledgerTotals);
 
   els.bucketCards.innerHTML = snapshot
@@ -540,9 +609,21 @@ function checkAllocation() {
 
 function renderAllocationPreview() {
   const amount = Number(els.incomeAmount.value || 0);
+  const date = els.incomeDate.value || todayISO();
+  const month = date.slice(0,7);
+  const existing = state.editing?.type === "income" ? recordByType("income", state.editing.id) : null;
+  const historical = !planFor(month);
+  if (els.allocationMode.disabled && !historical && !existing?.manualAllocation) {
+    els.allocationMode.value = "auto";
+    manualDraft = null;
+  }
+  els.allocationMode.disabled = historical;
+  if (historical) els.allocationMode.value = "manual";
+  const suggested = historical ? (existing?.allocations || { savings: amount }) :
+    reallocateIncomesForMonth(month, { id: existing?.id, date, amount });
   if (els.allocationMode.value === "manual") {
-    if (!manualDraft) manualDraft = allocateIncome(amount);
-    els.allocationPreview.innerHTML = activeBuckets().map(bucket => `
+    if (!manualDraft) manualDraft = { ...suggested };
+    els.allocationPreview.innerHTML = (historical ? "<small>此月份沒有預算版本，請手動確認分配。</small>" : "") + activeBuckets().map(bucket => `
       <label style="display:grid;grid-template-columns:7em 1fr;align-items:center">
         ${escapeHtml(bucket.name)}
         <input data-share="${escapeHtml(bucket.id)}" type="number" inputmode="numeric"
@@ -554,7 +635,7 @@ function renderAllocationPreview() {
   }
   els.incomeSubmit.disabled = false;
   els.allocationStatus.textContent = "";
-  const allocations = allocateIncome(amount);
+  const allocations = suggested;
   const total = Object.values(allocations).reduce((sum, value) => sum + value, 0);
   els.allocationPreview.innerHTML = activeBuckets()
     .sort((a, b) => a.priority - b.priority)
@@ -656,7 +737,7 @@ function renderRecord(record) {
     return `
       <article class="record income">
         <header><strong>收入</strong><span class="amount">${money.format(record.amount)}</span></header>
-        <div class="record-meta">${escapeHtml(record.date)}｜自動分桶</div>
+        <div class="record-meta">${escapeHtml(record.date)}｜${record.manualAllocation ? "手動" : "自動"}分桶</div>
         <div class="record-actions">
           <button class="edit-button" data-edit-type="income" data-edit-id="${record.id}" type="button">編輯</button>
           <button class="delete-button" data-delete-type="income" data-delete-id="${record.id}" type="button">刪除</button>
@@ -1058,7 +1139,6 @@ function updateCategorySelectors() {
 }
 
 function render() {
-  renderSelectors();
   renderEditMode();
   renderDashboard();
   renderAllocationPreview();
@@ -1076,9 +1156,12 @@ function addIncome(event) {
     date: els.incomeDate.value,
     amount,
     manualAllocation: !!manualDraft,
-    allocations: manualDraft ? { ...manualDraft } : allocateIncome(amount),
+    allocations: manualDraft ? { ...manualDraft } : {},
   };
   if (manualDraft && !checkAllocation()) return;
+  const previous = state.editing?.type === "income" ? recordByType("income", state.editing.id)?.date.slice(0,7) : null;
+  const month = record.date.slice(0,7);
+  if (!manualDraft && !planFor(month)) return renderAllocationPreview();
   if (state.editing?.type === "income") {
     const existing = state.data.incomes.find((item) => item.id === state.editing.id);
     if (existing) Object.assign(existing, record);
@@ -1090,8 +1173,11 @@ function addIncome(event) {
       createdAt: new Date().toISOString(),
     });
   }
+  if (previous && previous !== month) reallocateIncomesForMonth(previous);
+  reallocateIncomesForMonth(month);
   persistData();
   els.incomeAmount.value = "";
+  els.incomeDate.value = todayISO();
   manualDraft = null;
   els.allocationMode.value = "auto";
   render();
@@ -1125,6 +1211,8 @@ function addExpense(event) {
   persistData();
   els.expenseAmount.value = "";
   els.expenseItem.value = "";
+  els.categoryGroup.value = DEFAULT_EXPENSE_GROUP;
+  updateCategorySelectors();
   render();
 }
 
@@ -1160,7 +1248,10 @@ function addTransfer(event) {
 }
 
 function deleteRecord(type, id) {
+  const row = recordByType(type, id);
+  if (!row || !confirm("確定刪除 " + row.date + " 的" + ({income:"收入",expense:"支出",transfer:"轉移"})[type] + " " + money.format(row.amount) + "？")) return;
   if (type === "income") state.data.incomes = state.data.incomes.filter((item) => item.id !== id);
+  if (type === "income") reallocateIncomesForMonth(row.date.slice(0,7));
   if (type === "expense") state.data.expenses = state.data.expenses.filter((item) => item.id !== id);
   if (type === "transfer") state.data.transfers = state.data.transfers.filter((item) => item.id !== id);
   if (state.editing?.type === type && state.editing?.id === id) clearEditMode();
@@ -1236,13 +1327,17 @@ function saveSettings(event) {
     }
     if (input.dataset.setting === "initial") bucket.initialBalance = Number(input.value || 0);
   });
-  if (allocationChanged) reallocateIncomesForMonth(state.selectedMonth);
+  if (allocationChanged) refreshPlans();
   persistData();
   render();
 }
 
 function exportData() {
-  const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), version: 1, data: state.data }, null, 2)], {
+  downloadRaw(JSON.stringify({ exportedAt: new Date().toISOString(), version: 2, data: state.data }, null, 2));
+}
+
+function downloadRaw(raw) {
+  const blob = new Blob([raw], {
     type: "application/json",
   });
   const url = URL.createObjectURL(blob);
@@ -1253,15 +1348,24 @@ function exportData() {
   URL.revokeObjectURL(url);
 }
 
-async function importData(file) {
+function restoreLedger(raw, recovery = false) {
+  if (!raw) return alert("沒有可用的備份。");
+  const parsed = JSON.parse(raw);
+  const next = checkedLedger(parsed.data ?? parsed);
+  if (!confirm(`收入 ${next.incomes.length} 筆、支出 ${next.expenses.length} 筆、轉移 ${next.transfers.length} 筆。\n確定以這份備份取代目前帳本？`)) return;
+  const current = localStorage.getItem(STORAGE_KEY);
+  if (current !== savedRaw) throw new Error("帳本已變更，請重新開啟");
+  if (current !== null) localStorage.setItem(recovery ? STORAGE_KEY + "-damaged" : BACKUP_KEY, current);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  location.reload();
+}
+
+async function importData(file, recovery = false) {
   if (!file) return;
   try {
-    const parsed = JSON.parse(await file.text());
-    state.data = normalizeData(parsed.data || parsed);
-    persistData();
-    render();
-  } catch {
-    alert("匯入檔案格式不正確。");
+    restoreLedger(await file.text(), recovery);
+  } catch (error) {
+    alert("未匯入：" + error.message);
   } finally {
     els.importInput.value = "";
   }
@@ -1385,6 +1489,7 @@ function initEvents() {
     render();
   });
   els.categoryGroup.addEventListener("change", updateCategorySelectors);
+  els.incomeDate.addEventListener("change", renderAllocationPreview);
   els.incomeAmount.addEventListener("input", () => {
     if (manualDraft) checkAllocation();
     else renderAllocationPreview();
@@ -1410,6 +1515,7 @@ function initEvents() {
   els.transferForm.addEventListener("submit", addTransfer);
   els.settingsForm.addEventListener("submit", saveSettings);
   els.exportBtn.addEventListener("click", exportData);
+  document.querySelector("#restoreBtn").onclick = () => restoreBackup(BACKUP_KEY);
   els.importInput.addEventListener("change", () => importData(els.importInput.files[0]));
   els.recentRecords.addEventListener("click", handleRecordAction);
   els.historyRecords.addEventListener("click", handleRecordAction);
@@ -1459,10 +1565,38 @@ async function registerServiceWorker() {
   }
 }
 
+function restoreBackup(key, recovery = false) {
+  try { restoreLedger(localStorage.getItem(key), recovery); }
+  catch (error) { alert("無法還原：" + error.message); }
+}
+
+function recoveryScreen(error) {
+  document.body.innerHTML = `<main><section class="panel">
+    <h2>已暫停寫入帳本</h2><p></p>
+    <button class="ghost-button" id="retry">重新開啟</button>
+    <button class="ghost-button" id="raw">下載原始資料</button>
+    <button class="ghost-button" id="last">復原上次儲存前的帳本</button>
+    <button class="ghost-button" id="backup">復原匯入前的帳本</button>
+    <label>從 JSON 備份復原<input type="file" accept=".json"></label>
+  </section></main>`;
+  document.querySelector("p").textContent = error.message;
+  document.querySelector("#retry").onclick = () => location.reload();
+  document.querySelector("#raw").onclick = () => savedRaw && downloadRaw(savedRaw);
+  document.querySelector("#last").onclick = () => restoreBackup(LAST_KEY, true);
+  document.querySelector("#backup").onclick = () => restoreBackup(BACKUP_KEY, true);
+  document.querySelector("input").onchange = e => importData(e.target.files[0], true);
+}
+
 function init() {
-  loadData();
-  reallocateIncomesForMonth(currentMonth());
-  persistData();
+  try {
+    loadData();
+    refreshPlans();
+    reconcileAutoCoverTransfers();
+    saveData();
+  } catch (error) {
+    recoveryScreen(error);
+    return;
+  }
   loadUiState();
   state.selectedMonth = state.selectedMonth || currentMonth();
   state.selectedCalendarDate = state.selectedCalendarDate || (state.selectedMonth === currentMonth() ? todayISO() : monthStart(state.selectedMonth));
@@ -1475,6 +1609,7 @@ function init() {
   [els.expenseDate, els.incomeDate, els.transferDate].forEach((input) => {
     input.value = todayISO();
   });
+  renderSelectors();
   initEvents();
   render();
   setActiveTab(state.activeTab);
