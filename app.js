@@ -558,7 +558,111 @@ function renderMonthlyIncomes(rows) {
   }).join("") || '<span class="hint">這個月還沒有收入紀錄</span>';
 }
 
+// Completed months determine the signal. Current spending is informational.
+function progressStats(months, plan) {
+  const totals = months.reduce((s, m) => {
+    s.income += m.income;
+    s.life += m.life;
+    s.travel += m.travel;
+    return s;
+  }, {income:0, life:0, travel:0});
+  const n = months.length;
+  const actual = totals.income - totals.life - totals.travel;
+  const reserve = plan.travel * n / 12;
+  const adjusted = totals.income - totals.life - Math.max(totals.travel, reserve);
+  const target = plan.goal * n / 12;
+  const gap = Math.round(adjusted - target);
+  const ready = n >= 3 && months.every(m => m.income > 0 && m.count > 0);
+  const level = !ready ? "pending" : gap >= 0 ? "green" : adjusted >= target * 0.8 ? "yellow" : "red";
+  return {...totals, actual, adjusted, reserve, gap, level};
+}
+
+function progressMonth(key) {
+  const records = monthRecords(key);
+  const travel = records.expenses.reduce((sum, row) =>
+    sum + ((row.categoryGroup === "travel" || (!row.categoryGroup && row.bucketId === "travel")) ? row.amount : 0), 0);
+  const flow = cashFlow(records);
+  return {key, income:flow.income, life:flow.spent-travel, travel, count:records.expenses.length};
+}
+
+function renderSavingsProgress() {
+  const storageKey = "ledger-progress-plan-v1";
+  let panel = document.getElementById("savingsProgress");
+  if (!panel) {
+    panel = document.createElement("section");
+    panel.id = "savingsProgress";
+    panel.style.cssText = "padding:14px;margin:0 0 12px;background:#fff;color:#183b31;border-radius:16px;font-size:14px;line-height:1.65;overflow-wrap:anywhere";
+    panel.innerHTML = `
+      <strong style="font-size:16px" data-title role="status"></strong>
+      <div data-summary></div>
+      <div data-live style="color:#526b61;font-size:13px"></div>
+      <details style="margin-top:6px">
+        <summary style="cursor:pointer">查看計算與設定目標</summary>
+        <div data-stats style="white-space:pre-line;margin:8px 0"></div>
+        <form style="display:grid;gap:8px">
+          <label>年度儲蓄目標（元）<input name="goal" type="number" inputmode="numeric" min="1" required></label>
+          <label>年度個人旅費（元）<input name="travel" type="number" inputmode="numeric" min="0" required></label>
+          <label>每月非旅行預算（元）<input name="life" type="number" inputmode="numeric" min="1" required></label>
+          <button type="submit" style="background:#1f704e;color:white;padding:10px;border-radius:10px">儲存目標</button>
+          <small data-result role="status"></small>
+        </form>
+        <small>設定只存本機，不含在帳本備份。依查看月份取最近最多 12 個完整月，從首筆收支開始。至少 3 個月且每月都有收入與支出才亮燈。缺紀錄請先對帳。<br>
+        依帳面收入扣除非旅行支出，再扣除實際旅費與同期旅費預算較高者。以旅遊分類認列，分桶和轉帳不計，投資請勿記為消費。目標按月比例計算，達標為綠燈，達八成為黃燈，未達八成為紅燈。單次大額旅費可能讓短期進度偏低。此處只衡量儲蓄進度。</small>
+      </details>`;
+    document.getElementById("dashboardView").prepend(panel);
+    const form = panel.querySelector("form");
+    form.onsubmit = event => {
+      event.preventDefault();
+      const plan = {};
+      for (const key of ["goal","travel","life"]) plan[key] = form.elements[key].valueAsNumber;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(plan));
+      } catch {
+        panel.querySelector("[data-result]").textContent = "無法儲存，請檢查瀏覽器儲存權限。";
+        return;
+      }
+      renderSavingsProgress();
+      panel.querySelector("[data-result]").textContent = "已儲存在本機";
+    };
+  }
+  const show = (name, value) => { panel.querySelector("[data-"+name+"]").textContent = value; };
+  const format = value => money.format(Math.round(value));
+  const now = currentMonth();
+  const end = state.selectedMonth < now ? state.selectedMonth : shiftMonth(now,-1);
+  const months = Array.from({length:12}, (_,i) => progressMonth(shiftMonth(end,i-11)));
+  while (months.length && !months[0].income && !months[0].count) months.shift();
+  const n = months.length;
+  const range = n ? months[0].key + " 至 " + end : "尚無完整月份";
+  const live = progressMonth(state.selectedMonth);
+  show("live", state.selectedMonth + " 累計非旅行 " + format(live.life) + " · 旅費 " + format(live.travel));
+  let plan;
+  try { plan = JSON.parse(localStorage.getItem(storageKey)); } catch { plan = null; }
+  if (!plan || !(plan.goal>0 && plan.life>0 && plan.travel>=0)) {
+    show("title","⚪ 儲蓄進度 · 待設定");
+    show("summary","先設定年度儲蓄與旅費目標");
+    show("stats","");
+    return;
+  }
+  const form = panel.querySelector("form");
+  for (const key of ["goal","travel","life"]) if (document.activeElement !== form.elements[key]) form.elements[key].value = plan[key];
+  const s = progressStats(months, plan);
+  const labels = {pending:"⚪ 待確認",green:"🟢 達標",yellow:"🟡 略低於目標",red:"🔴 低於目標八成"};
+  show("title", labels[s.level] + " · 儲蓄進度");
+  const missing = months.filter(m => !m.income || !m.count).map(m=>m.key);
+  show("summary", range + "｜" + (s.level === "pending" ?
+    (missing.length ? "缺少收支紀錄 " + missing.join("、") : "需滿 3 個月") :
+    (s.gap >= 0 ? "超前 " : "落後 ") + format(Math.abs(s.gap))));
+  show("stats", !n ? "" : [
+    "帳面結餘 " + format(s.actual) + " · 儲蓄率 " + (s.income ? (s.actual/s.income*100).toFixed(1)+"%" : "—"),
+    "扣足旅費後 " + format(s.adjusted) + " ／ 目標 " + format(plan.goal*n/12),
+    "非旅行月均 " + format(s.life/n) + " ／ 預算 " + format(plan.life),
+    "旅費合計 " + format(s.travel) + " ／ 同期預算 " + format(s.reserve),
+    "月均收入 " + format(s.income/n) + " ／ 達標所需 " + format((plan.goal/12)+s.life/n+Math.max(s.travel,s.reserve)/n)
+  ].join("\n"));
+}
+
 function renderDashboard() {
+  renderSavingsProgress();
   const records = monthRecords(state.selectedMonth);
   const snapshot = monthlySnapshot(state.selectedMonth);
   const {income: incomeTotal, spent: spentTotal, net, rate} = cashFlow(records);
