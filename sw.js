@@ -1,9 +1,10 @@
-const CACHE_NAME = "bucket-ledger-static-local-fix-v2-v1";
+const CACHE_NAME = "bucket-ledger-static-outlook-v1";
 const ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=20260815-local-fix-v2",
+  "./styles.css?v=outlook1",
   "./app.js?v=20260815-local-fix-v2",
+  "./outlook.js?v=1",
   "./manifest.json?v=20260815-local-fix-v2",
   "./icon-dollar-192-20260711.png?v=20260815-local-fix-v2",
   "./icon-dollar-512-20260711.png?v=20260815-local-fix-v2",
@@ -57,3 +58,4 @@ self.addEventListener("fetch", (event) => {
     })
   );
 });
+
