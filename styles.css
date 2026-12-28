@@ -978,21 +978,3 @@ button:focus-visible {
 .ledger-delta {
   grid-column: 1 / -1;
 }
-
-
-#outlook { font-size:.9rem; line-height:1.55; font-variant-numeric:tabular-nums; }
-#outlook small { display:block; color:var(--muted); font-size:.81rem; }
-#outlook summary { cursor:pointer; color:var(--green-strong); padding:9px 0; }
-#outlook details { border-top:1px solid var(--line); }
-.op-prices,.op-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
-.op-prices button,.op-save { padding:9px 2px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--green-strong); font-weight:650; }
-.op-prices [aria-pressed=true],#outlook .op-save { background:#1f704e; color:white; }
-.op-result { margin:12px 0; }
-.op-grid>div { display:grid; grid-template-columns:1.1fr 1.13fr .92fr; align-items:center; gap:3px; padding:8px 0; border-bottom:1px solid var(--line); text-align:right; font-size:clamp(.74rem,3.45vw,.91rem); }
-.op-grid>div>:first-child { text-align:left; }
-.op-grid>div:first-child { font-size:.75rem; color:var(--muted); }
-.op-grid { margin-bottom:8px; }
-#outlook form { display:grid; gap:10px; }
-.op-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
-#outlook label { min-width:0; font-size:.8rem; }
-#outlook input,#outlook select { min-width:0; font-size:16px; }

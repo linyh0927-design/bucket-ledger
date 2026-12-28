@@ -1,10 +1,9 @@
-const CACHE_NAME = "bucket-ledger-static-outlook-v1";
+const CACHE_NAME = "bucket-ledger-static-ledger-v2";
 const ASSETS = [
   "./",
   "./index.html",
-  "./styles.css?v=outlook1",
+  "./styles.css?v=ledger2",
   "./app.js?v=20260815-local-fix-v2",
-  "./outlook.js?v=1",
   "./manifest.json?v=20260815-local-fix-v2",
   "./icon-dollar-192-20260711.png?v=20260815-local-fix-v2",
   "./icon-dollar-512-20260711.png?v=20260815-local-fix-v2",
