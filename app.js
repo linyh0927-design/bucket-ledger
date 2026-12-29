@@ -250,6 +250,7 @@ function checkedLedger(data) {
       valid(typeof r.id === "string" && /^[\w:-]+$/.test(r.id) && amount(r.amount) && r.amount > 0);
       valid(typeof r.date === "string" && /^\d{4}-\d\d-\d\d$/.test(r.date) && new Date(r.date).toISOString().slice(0,10) === r.date);
       if (key === "incomes") {
+        valid(r.aiTravel === undefined || typeof r.aiTravel === "boolean");
         valid(r.manualAllocation === undefined || typeof r.manualAllocation === "boolean");
         if (r.manualAllocation || r.allocations !== undefined) valid(split(r.allocations) && Object.values(r.allocations).reduce((a,b) => a+b,0) === r.amount);
       }
@@ -356,7 +357,12 @@ function allocateIncome(amount, plan = {}, used = {}) {
   return allocations;
 }
 
+function isAiSource(source) {
+  return /(?:^|[^a-z])(?:ai|openai|micro[\s.-]*1|deel)(?![a-z])/i.test(source.normalize("NFKC"));
+}
+
 function incomeAllocations(income) {
+  if (income.aiTravel) return { travel: income.amount };
   return income.allocations && typeof income.allocations === "object" ? income.allocations : allocateIncome(income.amount);
 }
 
@@ -368,6 +374,11 @@ function reallocateIncomesForMonth(month, preview = null) {
   if (preview && !rows.includes(preview)) rows.push(preview);
   const used = {};
   for (const row of rows.filter(r => r.date.startsWith(month + "-")).sort((a,b) => a.date.localeCompare(b.date))) {
+    // AI income is extra travel money and never consumes the regular monthly quota.
+    if (row.aiTravel) {
+      if (!preview) row.allocations = { travel: row.amount };
+      continue;
+    }
     const split = row.manualAllocation ? row.allocations : allocateIncome(row.amount, plan, used);
     if (row === preview) return split;
     if (!preview) row.allocations = split;
@@ -385,7 +396,7 @@ function refreshPlans() {
 function freezeMissingIncomeAllocations() {
   state.data.incomes.forEach((income) => {
     if (!income.allocations || typeof income.allocations !== "object") {
-      income.allocations = allocateIncome(income.amount);
+      income.allocations = incomeAllocations(income);
     }
   });
 }
@@ -548,7 +559,7 @@ function renderMonthlyIncomes(rows) {
     return `<details class="income-row">
       <summary>
         <time datetime="${row.date}">${row.date.slice(5).replace("-", "/")}</time>
-        <span>${escapeHtml(row.source || "收入")}<small>${row.manualAllocation ? "手動" : "自動"}分桶${row.date > todayISO() ? " · 未到期" : ""}</small></span>
+        <span>${escapeHtml(row.source || "收入")}<small>${row.aiTravel ? "AI 兼職 · 全額旅遊" : row.manualAllocation ? "手動分桶" : "自動分桶"}${row.date > todayISO() ? " · 未到期" : ""}</small></span>
         <strong>+${money.format(row.amount)}</strong>
       </summary>
       <div class="income-split">${parts.join("")}
@@ -636,13 +647,25 @@ function renderAllocationPreview() {
   const date = els.incomeDate.value || todayISO();
   const month = date.slice(0,7);
   const existing = state.editing?.type === "income" ? recordByType("income", state.editing.id) : null;
+  const aiTravel = els.allocationMode.value === "ai";
   const historical = !planFor(month);
-  if (els.allocationMode.disabled && !historical && !existing?.manualAllocation) {
+  els.allocationMode.querySelector('[value="auto"]').disabled = historical;
+  if (aiTravel) {
+    manualDraft = null;
+    els.allocationStatus.textContent = "AI 兼職全額存入旅遊桶，本業旅遊預算照常分配。";
+    els.allocationPreview.innerHTML = '<div class="allocation-line"><div><strong>旅遊桶</strong><span>' +
+      money.format(amount) + '</span></div><div class="bar"><span style="width:100%"></span></div></div>';
+    els.incomeSubmit.disabled = false;
+    return;
+  }
+  if (historical && els.allocationMode.value === "auto") {
+    els.allocationMode.value = "manual";
+    els.allocationMode.dataset.forced = "true";
+  } else if (!historical && els.allocationMode.dataset.forced) {
     els.allocationMode.value = "auto";
     manualDraft = null;
+    delete els.allocationMode.dataset.forced;
   }
-  els.allocationMode.disabled = historical;
-  if (historical) els.allocationMode.value = "manual";
   const suggested = historical ? (existing?.allocations || { savings: amount }) :
     reallocateIncomesForMonth(month, { id: existing?.id, date, amount });
   if (els.allocationMode.value === "manual") {
@@ -761,7 +784,7 @@ function renderRecord(record) {
     return `
       <article class="record income">
         <header><strong>${escapeHtml(record.source || "收入")}</strong><span class="amount">${money.format(record.amount)}</span></header>
-        <div class="record-meta">${escapeHtml(record.date)}｜${record.manualAllocation ? "手動" : "自動"}分桶</div>
+        <div class="record-meta">${escapeHtml(record.date)}｜${record.aiTravel ? "AI 兼職 · 全額旅遊" : record.manualAllocation ? "手動分桶" : "自動分桶"}</div>
         <div class="record-actions">
           <button class="edit-button" data-edit-type="income" data-edit-id="${record.id}" type="button">編輯</button>
           <button class="delete-button" data-delete-type="income" data-delete-id="${record.id}" type="button">刪除</button>
@@ -1214,17 +1237,19 @@ function addIncome(event) {
   event.preventDefault();
   const amount = Number(els.incomeAmount.value || 0);
   if (!amount) return;
+  const aiTravel = els.allocationMode.value === "ai";
   const record = {
+    aiTravel,
     date: els.incomeDate.value,
     source: els.incomeSource.value.trim(),
     amount,
     manualAllocation: !!manualDraft,
-    allocations: manualDraft ? { ...manualDraft } : {},
+    allocations: aiTravel ? { travel: amount } : manualDraft ? { ...manualDraft } : {},
   };
   if (manualDraft && !checkAllocation()) return;
   const previous = state.editing?.type === "income" ? recordByType("income", state.editing.id)?.date.slice(0,7) : null;
   const month = record.date.slice(0,7);
-  if (!manualDraft && !planFor(month)) return renderAllocationPreview();
+  if (!aiTravel && !manualDraft && !planFor(month)) return renderAllocationPreview();
   if (state.editing?.type === "income") {
     const existing = state.data.incomes.find((item) => item.id === state.editing.id);
     if (existing) Object.assign(existing, record);
@@ -1241,6 +1266,8 @@ function addIncome(event) {
   persistData();
   els.incomeAmount.value = "";
   els.incomeDate.value = todayISO();
+  delete els.allocationMode.dataset.chosen;
+  delete els.allocationMode.dataset.forced;
   els.incomeSource.value = "";
   manualDraft = null;
   els.allocationMode.value = "auto";
@@ -1343,7 +1370,9 @@ function editRecord(type, id) {
     els.incomeSource.value = record.source || "";
     els.incomeAmount.value = record.amount;
     manualDraft = record.manualAllocation ? { ...record.allocations } : null;
-    els.allocationMode.value = manualDraft ? "manual" : "auto";
+    delete els.allocationMode.dataset.chosen;
+    delete els.allocationMode.dataset.forced;
+    els.allocationMode.value = record.aiTravel ? "ai" : manualDraft ? "manual" : "auto";
     renderAllocationPreview();
   }
 
@@ -1384,6 +1413,8 @@ function clearEditMode() {
     manualDraft = null;
     els.allocationMode.value = "auto";
     els.incomeAmount.value = "";
+    delete els.allocationMode.dataset.chosen;
+    delete els.allocationMode.dataset.forced;
     els.incomeSource.value = "";
     renderAllocationPreview();
   }
@@ -1571,17 +1602,27 @@ function initEvents() {
     if (manualDraft) checkAllocation();
     else renderAllocationPreview();
   });
+  els.incomeSource.addEventListener("input", () => {
+    if (els.allocationMode.dataset.chosen || (els.allocationMode.value === "manual" && !els.allocationMode.dataset.forced)) return;
+    els.allocationMode.value = isAiSource(els.incomeSource.value) ? "ai" : "auto";
+    if (els.allocationMode.value === "ai") delete els.allocationMode.dataset.forced;
+    renderAllocationPreview();
+  });
   els.allocationMode.addEventListener("change", () => {
+    els.allocationMode.dataset.chosen = "true";
+    delete els.allocationMode.dataset.forced;
     manualDraft = null;
     renderAllocationPreview();
   });
   els.allocationPreview.addEventListener("input", ({ target }) => {
     if (!target.dataset.share || !manualDraft) return;
+    delete els.allocationMode.dataset.forced;
     manualDraft[target.dataset.share] = Number(target.value);
     checkAllocation();
   });
   els.allocationPreview.addEventListener("click", ({ target }) => {
     if (!target.hasAttribute("data-balance") || !manualDraft) return;
+    delete els.allocationMode.dataset.forced;
     const other = Object.entries(manualDraft).reduce((sum, [id, value]) =>
       id === "savings" ? sum : sum + value, 0);
     manualDraft.savings = Math.max(0, Number(els.incomeAmount.value) - other);

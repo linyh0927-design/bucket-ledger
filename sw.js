@@ -1,9 +1,9 @@
-const CACHE_NAME = "bucket-ledger-static-ledger-v2";
+const CACHE_NAME = "bucket-ledger-static-ai-travel1";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css?v=ledger2",
-  "./app.js?v=20260815-local-fix-v2",
+  "./app.js?v=ai-travel1",
   "./manifest.json?v=20260815-local-fix-v2",
   "./icon-dollar-192-20260711.png?v=20260815-local-fix-v2",
   "./icon-dollar-512-20260711.png?v=20260815-local-fix-v2",

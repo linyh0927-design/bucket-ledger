@@ -144,11 +144,12 @@
             <input id="incomeDate" type="date" required />
           </label>
           <label>收入來源（選填）
-            <input id="incomeSource" type="text" maxlength="40" placeholder="例如：薪資、年終獎金、股息" />
+            <input id="incomeSource" type="text" maxlength="40" placeholder="例如：薪資、AI 兼職、Micro1、Deel" />
           </label>
           <label>這筆收入的分配方式
             <select id="allocationMode">
               <option value="auto">自動分配</option>
+              <option value="ai">AI 兼職（全額存入旅遊桶）</option>
               <option value="manual">手動分配（僅限這筆）</option>
             </select>
           </label>
@@ -341,7 +342,7 @@
       </div>
     </template>
 
-    <script src="app.js?v=20260815-local-fix-v2" defer></script>
+    <script src="app.js?v=ai-travel1" defer></script>
   </body>
 </html>
 
